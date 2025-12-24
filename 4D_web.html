@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Горно-Алтайск — историческая карта</title>
+
+  <!-- Cesium -->
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.114/Build/Cesium/Cesium.js"></script>
+  <link
+    href="https://cesium.com/downloads/cesiumjs/releases/1.114/Build/Cesium/Widgets/widgets.css"
+    rel="stylesheet"
+  />
+
+  <style>
+    html, body, #cesiumContainer {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="cesiumContainer"></div>
+
+  <script>
+    window.onload = function () {
+
+      // -----------------------------------------------------
+      // Cesium token
+      // -----------------------------------------------------
+      Cesium.Ion.defaultAccessToken = "YOUR_TOKEN_HERE";
+
+      // -----------------------------------------------------
+      // Viewer
+      // -----------------------------------------------------
+      const viewer = new Cesium.Viewer("cesiumContainer", {
+        baseLayerPicker: true,
+        timeline: true,
+        animation: true,
+        geocoder: true,
+        homeButton: true,
+        navigationHelpButton: false,
+        sceneModePicker: true,
+        terrainProvider: new Cesium.EllipsoidTerrainProvider()
+      });
+
+      viewer.clock.shouldAnimate = false;
+      viewer.imageryLayers.removeAll();
+
+      // -----------------------------------------------------
+      // Подложки (3 шт, Positron по умолчанию)
+      // -----------------------------------------------------
+      const baseLayers = [
+        new Cesium.ProviderViewModel({
+          name: "Carto Positron",
+          iconUrl: Cesium.buildModuleUrl(
+            "Widgets/Images/ImageryProviders/mapboxSatellite.png"
+          ),
+          creationFunction: () =>
+            new Cesium.UrlTemplateImageryProvider({
+              url: "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"
+            })
+        }),
+        new Cesium.ProviderViewModel({
+          name: "OSM",
+          iconUrl: Cesium.buildModuleUrl(
+            "Widgets/Images/ImageryProviders/openStreetMap.png"
+          ),
+          creationFunction: () =>
+            new Cesium.OpenStreetMapImageryProvider({
+              url: "https://a.tile.openstreetmap.org/"
+            })
+        }),
+        new Cesium.ProviderViewModel({
+          name: "Carto Dark Matter",
+          iconUrl: Cesium.buildModuleUrl(
+            "Widgets/Images/ImageryProviders/mapboxTerrain.png"
+          ),
+          creationFunction: () =>
+            new Cesium.UrlTemplateImageryProvider({
+              url: "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
+            })
+        })
+      ];
+
+      viewer.baseLayerPicker.viewModel.imageryProviderViewModels = baseLayers;
+      viewer.baseLayerPicker.viewModel.selectedImagery = baseLayers[0];
+
+      // -----------------------------------------------------
+      // Камера + Home на Горно-Алтайск
+      // -----------------------------------------------------
+      viewer.camera.setView({
+        destination: Cesium.Cartesian3.fromDegrees(85.9558, 51.9547, 2000),
+        orientation: {
+          heading: 0,
+          pitch: Cesium.Math.toRadians(-25),
+          roll: 0
+        }
+      });
+
+      viewer.homeButton.viewModel.command.beforeExecute.addEventListener(
+        function (e) {
+          viewer.camera.flyTo({
+            destination: Cesium.Cartesian3.fromDegrees(85.9558, 51.9547, 5000),
+            orientation: {
+              heading: 0,
+              pitch: Cesium.Math.toRadians(-90),
+              roll: 0
+            },
+            duration: 1.5
+          });
+          e.cancel = true;
+        }
+      );
+
+      // -----------------------------------------------------
+      // Timeline — сегодня
+      // -----------------------------------------------------
+      const today = Cesium.JulianDate.now();
+      viewer.clock.currentTime = today;
+      viewer.timeline.updateFromClock();
+
+      // -----------------------------------------------------
+      // Кнопка 1834
+      // -----------------------------------------------------
+      const btn1834 = document.createElement("img");
+      btn1834.src =
+        "https://raw.githubusercontent.com/ekrss04/Data-/main/1834.png";
+      btn1834.style.position = "absolute";
+      btn1834.style.bottom = "114px";
+      btn1834.style.left = "2px";
+      btn1834.style.width = "30px";
+      btn1834.style.height = "30px";
+      btn1834.style.cursor = "pointer";
+      btn1834.style.zIndex = "999";
+
+      btn1834.onclick = function () {
+        viewer.clock.currentTime =
+          Cesium.JulianDate.fromIso8601("1834-01-01T00:00:00Z");
+        viewer.clock.multiplier = 100000000;
+        viewer.clock.shouldAnimate = true;
+        viewer.timeline.updateFromClock();
+      };
+
+      document.body.appendChild(btn1834);
+
+      // -----------------------------------------------------
+      // GeoJSON
+      // -----------------------------------------------------
+      Cesium.GeoJsonDataSource.load(
+        "https://cdn.jsdelivr.net/gh/ekrss04/Data-/Buildings1.geojson",
+        { clampToGround: false }
+      ).then((ds) => {
+        viewer.dataSources.add(ds);
+        const now = Cesium.JulianDate.now();
+
+        ds.entities.values.forEach((e) => {
+          if (!e.polygon || !e.properties) return;
+
+          const p = e.properties.getValue(now);
+          const h = parseFloat(p["Высота здания"]) || 10;
+
+          e.polygon.height = 0;
+          e.polygon.extrudedHeight = h;
+          e.polygon.outline = false;
+          e.polygon.material = Cesium.Color
+            .fromCssColorString(p["Color"] || "#ffffff")
+            .withAlpha(0.95);
+
+          if (p["1"]) {
+            e.availability = new Cesium.TimeIntervalCollection([
+              new Cesium.TimeInterval({
+                start: Cesium.JulianDate.fromIso8601(p["1"]),
+                stop: Cesium.JulianDate.fromIso8601("2027-01-01")
+              })
+            ]);
+          }
+        });
+
+        viewer.clock.startTime =
+          Cesium.JulianDate.fromIso8601("1834-01-01");
+        viewer.clock.stopTime =
+          Cesium.JulianDate.fromIso8601("2027-01-01");
+        viewer.clock.shouldAnimate = false;
+
+        viewer.timeline.makeLabel = (t) =>
+          Cesium.JulianDate.toDate(t).getUTCFullYear().toString();
+
+        viewer.timeline.zoomTo(
+          viewer.clock.startTime,
+          viewer.clock.stopTime
+        );
+      });
+
+      // -----------------------------------------------------
+      // 3D модели
+      // -----------------------------------------------------
+
+      function addModel(name, url, lon, lat, heading, scale, startYear) {
+        viewer.entities.add({
+          name,
+          position: Cesium.Cartesian3.fromDegrees(lon, lat, 0),
+          orientation: Cesium.Transforms.headingPitchRollQuaternion(
+            Cesium.Cartesian3.fromDegrees(lon, lat, 0),
+            new Cesium.HeadingPitchRoll(
+              Cesium.Math.toRadians(heading),
+              0,
+              0
+            )
+          ),
+          availability: new Cesium.TimeIntervalCollection([
+            new Cesium.TimeInterval({
+              start: Cesium.JulianDate.fromIso8601(
+                `${startYear}-01-01T00:00:00Z`
+              ),
+              stop: Cesium.JulianDate.fromIso8601(
+                "2027-01-01T00:00:00Z"
+              )
+            })
+          ]),
+          model: { uri: url, scale }
+        });
+      }
+
+      addModel(
+        "Правительство",
+        "https://raw.githubusercontent.com/ekrss04/Data-/main/Правительство.glb",
+        85.9643593,
+        51.9577677,
+        89.959,
+        0.62,
+        1935
+      );
+
+      addModel(
+        "Прокуратура",
+        "https://raw.githubusercontent.com/ekrss04/Data-/main/Прокуратура.glb",
+        85.9592711,
+        51.9567825,
+        91.673,
+        0.6,
+        2016
+      );
+
+      addModel(
+        "Голубой Алтай",
+        "https://raw.githubusercontent.com/ekrss04/Data-/main/Голубой Алтай.glb",
+        85.9592352,
+        51.9519572,
+        70,
+        0.66,
+        1962
+      );
+    };
+  </script>
+</body>
+</html>
